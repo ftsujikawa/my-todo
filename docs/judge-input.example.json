@@ -1,0 +1,16 @@
+{
+  "requirements": "Task一覧のフロントエンド変更について、API契約、他ユーザーのデータ分離、エラー後の復旧を評価する。実際の評価前に、この要件を対象変更に合わせて更新する。",
+  "diff": "実際に評価するgit diffの内容をここへ設定する。これは入力形式の例であり、実コードの評価根拠ではない。",
+  "context": "差分に関連する変更前後の関数、APIスキーマ、呼び出し元とテストを設定する。",
+  "checks": [
+    { "name": "backend:typecheck", "status": "not_run", "output": "未実施" },
+    { "name": "backend:lint", "status": "not_run", "output": "未実施" },
+    { "name": "backend:test", "status": "not_run", "output": "未実施" },
+    { "name": "backend:build", "status": "not_run", "output": "未実施" },
+    { "name": "frontend:typecheck", "status": "not_run", "output": "未実施" },
+    { "name": "frontend:lint", "status": "not_run", "output": "未実施" },
+    { "name": "frontend:test", "status": "not_run", "output": "未実施" },
+    { "name": "frontend:build", "status": "not_run", "output": "未実施" },
+    { "name": "frontend:e2e", "status": "not_run", "output": "未実施" }
+  ]
+}

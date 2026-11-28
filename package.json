@@ -14,7 +14,9 @@
     "test:db:migrate": "tsx scripts/migrate-test-db.ts",
     "prisma:validate": "prisma validate --config prisma7.config.ts",
     "prisma:generate": "prisma generate --config prisma7.config.ts",
-    "prisma:migrate": "prisma migrate dev --config prisma7.config.ts"
+    "prisma:migrate": "prisma migrate dev --config prisma7.config.ts",
+    "judge": "node --import tsx scripts/judge.ts",
+    "test:judge": "vitest run tests/unit/judge.test.ts"
   },
   "dependencies": {
     "@fastify/jwt": "^10.2.9",

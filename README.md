@@ -64,3 +64,7 @@ DBなしで確認する場合は `npm run test:unit`、実DBテストのみな�
 
 `POST /auth/login` は同一IPあたり1分間に5回までです。成功・失敗の両方を数え、超過時は429とRetry-Afterを返します。
 制限はプロセス内メモリで保持します。プロキシヘッダーは信頼せず、接続元IPを使用します。
+
+## AI Judge
+
+コード差分と検証結果をOpenAI APIで評価できます。設定・入力形式・実行方法は [Judgeの手順](docs/judge.md) を参照してください。`npm run judge -- --help` で引数を確認できます。
