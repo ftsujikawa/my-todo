@@ -1,0 +1,28 @@
+#以下の状態を定義します。
+
+・未認証
+・ログイン処理中
+・認証失敗
+・Task読み込み中
+・Taskが0件
+・Task一覧表示
+・Task作成中
+・Task更新中
+・APIエラー
+・Loading/Empty/Error/Success
+
+#以下のルールを追加します。
+
+・Pageは画面構成を担当する
+・Componentは表示を担当する
+・API通信をComponentへ直接書かない
+・Server StateはTanStack Queryへ集約する
+
+#認証状態を実装する
+- ログインすると、バックエンドからJWTが返ります。
+- このハンズオンでは構成を単純化するため、JWTはブラウザの永続ストレージへ保存せず、フロントエンドのメモリ上で保持します。
+- そのためブラウザを再読み込みした場合は、再ログインする仕様とします。
+- 本番システムでは、XSSによるToken窃取リスクなどを踏まえ、HttpOnly・Secure・SameSite属性を持つCookieなど、バックエンドを含めた認証方式を別途設計する必要があります。
+- APIクライアントは認証後、 Authorization: Bearer <token> を付与します。
+- 未認証状態で/tasksへアクセスした場合は/loginへ遷移させます。
+
