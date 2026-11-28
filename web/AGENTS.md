@@ -35,3 +35,26 @@
 ・認証方式
 ・エラー形式
 
+#異常系の確認
+以下の異常状態を再現する。
+・API Serverを一時停止する
+・401を返す
+・Validation Errorを発生させる
+・レスポンスを遅延させる
+・存在しないTaskへアクセスする といった状況を再現します。 
+
+そのとき、
+・Loadingが終了するか
+・エラーがユーザーへ伝わるか
+・再試行できるか
+・不正なデータが画面に残らないか
+・UIが操作不能にならないか
+を確認します。
+
+以下を確認してください。
+ - Backendのtypecheck / lint / test / build
+ - Frontendのtypecheck / lint / test / build
+ - Playwright E2E - 認証・認可 
+ - Task CRUD 
+ - Loading / Empty / Error状態 
+ - ブラウザでの主要ユーザーフロー

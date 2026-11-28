@@ -39,3 +39,20 @@ npm run test:flows
 登録からTaskの作成・編集・完了切り替え・削除、ログイン失敗後の再試行、重複登録、ユーザー間の表示分離と直接アクセス拒否、認証解除、21件のページ送りと削除後の戻り、再マウント後の再ログインを検証します。
 
 このテストはjsdomで実行します。実ブラウザ、HTTPソケット、Viteのプロキシ、Prisma/PostgreSQLを含むE2E検証は対象外です。DBとの連携はルート側の `npm run test:integration` で別途検証します。
+
+## Playwrightで実ブラウザのE2Eを実行
+
+リポジトリルートから次を実行します。
+
+```sh
+npm --prefix web run typecheck:e2e
+npm --prefix web run test:e2e
+```
+
+Chromiumが未導入の場合は、`web` 内で `npx playwright install --with-deps chromium` を実行してください。
+
+Playwrightが専用API（127.0.0.1:3101）とVite（127.0.0.1:8101）を自動で起動し、Chromiumで10シナリオを実行します。両ポートは空けてください。既存サーバーは再利用しません。JWT鍵とアカウントはテスト用に生成し、APIのRepositoryはメモリ実装なのでDB・`.env`は不要です。通常の開発APIや本番DBへは接続しません。
+
+認証・ログイン失敗後の再試行・ユーザー間のアクセス拒否・Task CRUD・Escapeキャンセル・再読み込み後の再認証・ページ送りを、ブラウザと実HTTP/APIで検証します。Loading・500エラー・401の再現にはPlaywrightの通信制御を使用します。Prisma/PostgreSQLの永続化はこのE2Eの対象外です。
+
+失敗時のスクリーンショットとトレースは `web/test-results/` に出力します。`npm --prefix web run test:e2e -- --list` で検出されるシナリオを確認できます。

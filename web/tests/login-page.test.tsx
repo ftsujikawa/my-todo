@@ -108,3 +108,28 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'ログイン' })).toBeEnabled()
   })
 })
+
+
+describe('ログイン入力の境界値', () => {
+  it.each([
+    ['最小8文字', 'a'.repeat(8)],
+    ['ASCIIで上限72バイト', 'a'.repeat(72)],
+    ['日本語で上限72バイト', 'あ'.repeat(24)],
+  ])('%sのパスワードを変更せず送信する', async (_, password) => {
+    const { api, onLogin } = setup()
+    submit('a@example.com', password)
+    await waitFor(() => expect(onLogin).toHaveBeenCalledExactlyOnceWith(session))
+    expect(api.login).toHaveBeenCalledExactlyOnceWith({ email: 'a@example.com', password })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('日本語とASCIIの合計73バイトは登録前に拒否する', () => {
+    const { api, onLogin } = setup()
+    register()
+    submit('a@example.com', 'あ'.repeat(24) + 'a')
+    expect(screen.getByRole('alert')).toHaveTextContent('72バイト以内')
+    expect(api.register).not.toHaveBeenCalled()
+    expect(onLogin).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '登録してはじめる' })).toBeEnabled()
+  })
+})

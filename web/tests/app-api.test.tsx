@@ -13,6 +13,7 @@ import App from '../src/App'
 // listening socket or a database. Only fetch transport is replaced by inject.
 let app: Awaited<ReturnType<typeof buildApp>>
 let users: MemoryUsers
+let tasks: MemoryTasks
 let requests: { method: string; path: string; status: number }[]
 const password = randomBytes(12).toString('hex')
 beforeAll(() => {
@@ -21,8 +22,9 @@ beforeAll(() => {
 })
 beforeEach(async () => {
   users = new MemoryUsers()
+  tasks = new MemoryTasks()
   requests = []
-  app = await buildApp({ users, tasks: new MemoryTasks(), passwords: new BcryptPasswordHasher(), jwtSecret: randomBytes(32).toString('hex') })
+  app = await buildApp({ users, tasks, passwords: new BcryptPasswordHasher(), jwtSecret: randomBytes(32).toString('hex') })
   await app.ready()
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), window.location.origin)
@@ -37,6 +39,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   await app.close()
   window.history.replaceState(null, '', '/')
@@ -244,5 +247,155 @@ describe('APIクライアントと実APIの契約', () => {
     const onUnauthorized = vi.fn()
     await expect(createApi('invalid-token', onUnauthorized).getTasks(1)).rejects.toMatchObject({ status: 401 })
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+})
+
+
+describe('異常状態からの画面復旧', () => {
+  it('API停止相当の通信失敗で作成を終了し、入力を保持して復旧後に再試行できる', async () => {
+    await seed()
+    const user = userEvent.setup(); render(<App />)
+    await login(user); await screen.findByText('Taskはまだありません')
+    const transport = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('connection refused')))
+    await user.type(screen.getByLabelText('Taskのタイトル'), '復旧後に作成')
+    await user.click(screen.getByRole('button', { name: 'Taskを追加' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('APIに接続できません')
+    expect(screen.queryByRole('button', { name: '保存中…' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Taskのタイトル')).toHaveValue('復旧後に作成')
+    expect(screen.getByRole('button', { name: 'Taskを追加' })).toBeEnabled()
+    expect(screen.queryByText('復旧後に作成')).not.toBeInTheDocument()
+    vi.stubGlobal('fetch', transport)
+    await user.click(screen.getByRole('button', { name: 'Taskを追加' }))
+    await screen.findByText('復旧後に作成')
+    await waitFor(() => expect(screen.getByLabelText('Taskのタイトル')).toHaveValue(''))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('作成APIの500を表示して入力を保持し、内部情報を表示せず再試行できる', async () => {
+    await seed()
+    const user = userEvent.setup(); render(<App />)
+    await login(user); await screen.findByText('Taskはまだありません')
+    vi.spyOn(tasks, 'create').mockRejectedValueOnce(new Error('private-database-detail'))
+    await user.type(screen.getByLabelText('Taskのタイトル'), '再送するTask')
+    await user.click(screen.getByRole('button', { name: 'Taskを追加' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('APIエラーが発生')
+    expect(screen.queryByText(/private-database-detail/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Taskのタイトル')).toHaveValue('再送するTask')
+    expect(screen.getByRole('button', { name: 'Taskを追加' })).toBeEnabled()
+    expect(tasks.records.size).toBe(0)
+    await user.click(screen.getByRole('button', { name: 'Taskを追加' }))
+    await screen.findByText('再送するTask')
+    await waitFor(() => expect(screen.getByLabelText('Taskのタイトル')).toHaveValue(''))
+    expect(tasks.records.size).toBe(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('遅延した作成レスポンスを待つ間は二重操作を防ぎ完了後に操作を再開できる', async () => {
+    await seed()
+    const user = userEvent.setup(); render(<App />)
+    await login(user); await screen.findByText('Taskはまだありません')
+    const transport = globalThis.fetch
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const delayed = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'POST') await gate
+      return transport(input, init)
+    })
+    vi.stubGlobal('fetch', delayed)
+    await user.type(screen.getByLabelText('Taskのタイトル'), '遅延Task')
+    await user.click(screen.getByRole('button', { name: 'Taskを追加' }))
+    const save = await screen.findByRole('button', { name: '保存中…' })
+    expect(save).toBeDisabled()
+    expect(screen.getByLabelText('Taskのタイトル')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBeDisabled()
+    await user.click(save)
+    expect(delayed).toHaveBeenCalledTimes(1)
+    release()
+    await screen.findByText('遅延Task')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Taskを追加' })).toBeEnabled())
+    expect(screen.getByLabelText('Taskのタイトル')).toHaveValue('')
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBeEnabled()
+    expect(tasks.records.size).toBe(1)
+  })
+
+  it('更新中の401で認証を解除してTaskと編集中の入力を消去する', async () => {
+    const owner = await seed()
+    const user = userEvent.setup(); render(<App />)
+    await login(user); await screen.findByText('Taskはまだありません')
+    await add(user, '期限切れ前のTask')
+    await user.click(screen.getByRole('button', { name: '編集: 期限切れ前のTask' }))
+    await user.clear(screen.getByLabelText('Taskのタイトル'))
+    await user.type(screen.getByLabelText('Taskのタイトル'), '未保存の内容')
+    users.records.delete(owner.user.id)
+    await user.click(screen.getByRole('button', { name: '変更を保存' }))
+    await screen.findByRole('heading', { name: 'ログイン' })
+    expect(screen.getByRole('status')).toHaveTextContent('セッションが終了')
+    expect(screen.queryByText('期限切れ前のTask')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Taskのタイトル')).not.toBeInTheDocument()
+    expect(requests).toContainEqual(expect.objectContaining({ method: 'PATCH', status: 401 }))
+    expect([...tasks.records.values()][0]?.title).toBe('期限切れ前のTask')
+  })
+
+  it('別操作で削除されたTaskの更新404から一覧再読み込みで復旧できる', async () => {
+    const owner = await seed()
+    const user = userEvent.setup(); render(<App />)
+    await login(user); await screen.findByText('Taskはまだありません')
+    await add(user, '削除予定Task')
+    const id = [...tasks.records.keys()][0]!
+    await user.click(screen.getByRole('button', { name: '編集: 削除予定Task' }))
+    await createApi(owner.accessToken).deleteTask(id)
+    await user.clear(screen.getByLabelText('Taskのタイトル'))
+    await user.type(screen.getByLabelText('Taskのタイトル'), '存在しないTaskを更新')
+    await user.click(screen.getByRole('button', { name: '変更を保存' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Taskが見つかりません')
+    expect(screen.getByRole('button', { name: '変更を保存' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'キャンセル' }))
+    await user.click(screen.getByRole('button', { name: '再読み込み' }))
+    await screen.findByText('Taskはまだありません')
+    expect(screen.queryByText('削除予定Task')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await add(user, '復旧確認Task')
+  })
+
+  it('空白タイトルのValidationエラーから修正して作成できる', async () => {
+    await seed()
+    const user = userEvent.setup(); render(<App />)
+    await login(user); await screen.findByText('Taskはまだありません')
+    const count = requests.length
+    await user.type(screen.getByLabelText('Taskのタイトル'), '   ')
+    await user.click(screen.getByRole('button', { name: 'Taskを追加' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('タイトルを入力')
+    expect(requests).toHaveLength(count)
+    expect(screen.getByRole('button', { name: 'Taskを追加' })).toBeEnabled()
+    await user.clear(screen.getByLabelText('Taskのタイトル'))
+    await add(user, '修正済みTask')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('ログイン回数制限の429を表示して認証中状態を終了する', async () => {
+    await seed()
+    for (let index = 0; index < 5; index++) {
+      await expect(createApi().login({ email: 'missing@example.com', password })).rejects.toMatchObject({ status: 401 })
+    }
+    const user = userEvent.setup(); render(<App />)
+    await login(user)
+    expect(await screen.findByRole('alert')).toHaveTextContent('試行回数が多すぎます')
+    expect(screen.getByRole('button', { name: 'ログイン' })).toBeEnabled()
+    expect(screen.getByLabelText('メールアドレス')).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '認証中…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Task一覧' })).not.toBeInTheDocument()
+    expect(requests).toContainEqual({ method: 'POST', path: '/auth/login', status: 429 })
+  })
+
+  it('不正なページ番号とUUIDは実APIの400となり正しい一覧取得は継続できる', async () => {
+    const owner = await seed()
+    const onUnauthorized = vi.fn()
+    const api = createApi(owner.accessToken, onUnauthorized)
+    await expect(api.getTasks(0)).rejects.toMatchObject({ status: 400 })
+    await expect(api.getTask('invalid-id')).rejects.toMatchObject({ status: 400 })
+    expect(onUnauthorized).not.toHaveBeenCalled()
+    expect(await api.getTasks(1)).toEqual({ items: [], page: 1, limit: 20, total: 0 })
   })
 })

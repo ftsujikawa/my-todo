@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import '@testing-library/jest-dom/vitest'
+import userEvent from '@testing-library/user-event'
 import { createApi, type Task, type TaskPage } from '../src/api/client'
 import { TasksPage } from '../src/pages/TasksPage'
 
@@ -246,5 +247,136 @@ describe('削除ダイアログのキャンセル操作', () => {
     finishDelete()
     await screen.findByText('Taskはまだありません')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+
+describe('Task一覧の表示状態と操作の回帰テスト', () => {
+  it('初回読み込み中はEmptyを表示せず、完了後に一覧へ切り替える', async () => {
+    let finish!: (value: TaskPage) => void
+    setup(page(), vi.fn(() => new Promise<TaskPage>(resolve => { finish = resolve })))
+    expect(screen.getByRole('status')).toHaveTextContent('Taskを読み込み中')
+    expect(screen.queryByText('Taskはまだありません')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBeDisabled()
+    finish(page())
+    await loaded()
+    expect(screen.queryByText('Taskを読み込み中…')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBeEnabled()
+  })
+
+  it('再取得中は表示済みTaskを保持し再読み込みを重複実行しない', async () => {
+    const { api } = setup(); await loaded()
+    const user = userEvent.setup()
+    let finish!: (value: TaskPage) => void
+    api.getTasks.mockImplementationOnce(() => new Promise<TaskPage>(resolve => { finish = resolve }))
+    const reload = screen.getByRole('button', { name: '再読み込み' })
+    await user.click(reload)
+    expect(reload).toBeDisabled()
+    expect(screen.getByText(task.title)).toBeInTheDocument()
+    expect(screen.queryByText('Taskはまだありません')).not.toBeInTheDocument()
+    await user.click(reload)
+    expect(api.getTasks).toHaveBeenCalledTimes(2)
+    finish(page([{ ...task, title: '取得完了Task' }]))
+    await screen.findByText('取得完了Task')
+    expect(screen.queryByText(task.title)).not.toBeInTheDocument()
+    expect(reload).toBeEnabled()
+  })
+
+  it('表示後の再取得失敗から再試行するとエラーが消え最新一覧になる', async () => {
+    const { api } = setup(); await loaded()
+    const user = userEvent.setup()
+    api.getTasks.mockRejectedValueOnce(new Error('再取得に失敗しました'))
+    await user.click(screen.getByRole('button', { name: '再読み込み' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('再取得に失敗しました')
+    expect(screen.queryByText('Taskはまだありません')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBeEnabled()
+    api.getTasks.mockResolvedValue(page([{ ...task, title: '復旧後のTask' }]))
+    await user.click(screen.getByRole('button', { name: '再読み込み' }))
+    await screen.findByText('復旧後のTask')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('編集保存中はフォーム・行操作を無効にし完了後に再開する', async () => {
+    const { api } = setup(); await edit()
+    const user = userEvent.setup()
+    expect(screen.getByLabelText('Taskのタイトル')).toHaveFocus()
+    let finish!: (value: Task) => void
+    api.updateTask.mockImplementationOnce(() => new Promise<Task>(resolve => { finish = resolve }))
+    await user.clear(screen.getByLabelText('Taskのタイトル'))
+    await user.type(screen.getByLabelText('Taskのタイトル'), '保存中の変更')
+    await user.click(screen.getByRole('button', { name: '変更を保存' }))
+    const save = await screen.findByRole('button', { name: '保存中…' })
+    expect(save).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'キャンセル' })).toBeDisabled()
+    expect(screen.getByLabelText('Taskのタイトル')).toBeDisabled()
+    expect(screen.getByRole('button', { name: `編集: ${task.title}` })).toBeDisabled()
+    expect(screen.getByRole('button', { name: `削除: ${task.title}` })).toBeDisabled()
+    expect(screen.getByRole('checkbox')).toBeDisabled()
+    await user.click(save)
+    expect(api.updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: '保存中の変更' })
+    api.getTasks.mockResolvedValue(page([{ ...task, title: '保存中の変更' }]))
+    finish({ ...task, title: '保存中の変更' })
+    await screen.findByText('保存中の変更')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Taskを追加' })).toBeEnabled())
+    expect(screen.getByRole('checkbox')).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '変更を保存' })).not.toBeInTheDocument()
+  })
+
+  it('削除失敗後に同じダイアログから再試行して成功できる', async () => {
+    const { api } = setup(); const dialog = await openDelete()
+    const user = userEvent.setup()
+    expect(dialog).toHaveAccessibleName('Taskを削除しますか？')
+    expect(dialog).toHaveAccessibleDescription(`「${task.title}」は削除すると元に戻せません。`)
+    api.deleteTask.mockRejectedValueOnce(new Error('一時的な削除失敗'))
+    await user.click(within(dialog).getByRole('button', { name: '削除する' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('一時的な削除失敗')
+    expect(within(dialog).getByRole('button', { name: '削除する' })).toBeEnabled()
+    api.getTasks.mockResolvedValue(page([]))
+    await user.click(within(dialog).getByRole('button', { name: '削除する' }))
+    await screen.findByText('Taskはまだありません')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Taskを削除しました。')
+    expect(api.deleteTask.mock.calls).toEqual([[task.id], [task.id]])
+  })
+
+  it('2ページ目から前ページへ戻り対応するTaskを表示する', async () => {
+    const { api } = setup(page([task], 21)); await loaded()
+    const user = userEvent.setup()
+    api.getTasks.mockResolvedValueOnce(page([{ ...task, id: 'task-b', title: '2ページ目のTask' }], 21, 2))
+    await user.click(screen.getByRole('button', { name: '次のページ' }))
+    await screen.findByText('2ページ目のTask')
+    expect(screen.queryByText(task.title)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '前のページ' }))
+    await loaded()
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '前のページ' })).toBeDisabled()
+    expect(screen.queryByText('2ページ目のTask')).not.toBeInTheDocument()
+  })
+
+  it('2ページ目で作成すると1ページ目に戻り入力をリセットする', async () => {
+    const { api } = setup(page([task], 21)); await loaded()
+    const user = userEvent.setup()
+    api.getTasks.mockResolvedValue(page([task], 21, 2))
+    await user.click(screen.getByRole('button', { name: '次のページ' }))
+    await screen.findByText('2 / 2')
+    api.getTasks.mockResolvedValue(page([{ ...task, title: '新規Task' }], 22))
+    await user.type(screen.getByLabelText('Taskのタイトル'), '新規Task')
+    await user.click(screen.getByRole('button', { name: 'Taskを追加' }))
+    await screen.findByText('新規Task')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Taskを追加' })).toBeEnabled())
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+    expect(screen.getByLabelText('Taskのタイトル')).toHaveValue('')
+    expect(api.getTasks).toHaveBeenLastCalledWith(1)
+  })
+
+  it('HTMLを含むタイトルをマークアップとして実行せず文字列で表示する', async () => {
+    const title = '<img src=x onerror="alert(1)">'
+    setup(page([{ ...task, title }]))
+    await screen.findByText(title)
+    const row = screen.getByRole('listitem')
+    expect(row.querySelector('img')).toBeNull()
+    expect(within(row).getByRole('button', { name: `編集: ${title}` })).toBeEnabled()
+    expect(within(row).getByRole('checkbox', { name: `${title}を完了にする` })).toBeInTheDocument()
   })
 })
