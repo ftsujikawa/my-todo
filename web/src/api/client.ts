@@ -6,9 +6,23 @@ export const credentialsSchema = z.object({
 })
 export const titleSchema = z.string().trim().min(1, 'タイトルを入力してください。').max(200, 'タイトルは200文字以内にしてください。')
 export type Credentials = z.infer<typeof credentialsSchema>
-export interface Task { id: string; title: string; status: 'todo' | 'done'; createdAt: string; updatedAt: string }
-export interface TaskPage { items: Task[]; page: number; limit: number; total: number }
-export interface Session { accessToken: string; user: { id: string; email: string } }
+const timestamps = { createdAt: z.iso.datetime(), updatedAt: z.iso.datetime() }
+export const taskSchema = z.object({
+  id: z.uuid(), title: z.string().min(1).max(200), status: z.enum(['todo', 'done']), ...timestamps,
+})
+export const taskPageSchema = z.object({
+  items: z.array(taskSchema), page: z.number().int().safe().positive(),
+  limit: z.number().int().min(1).max(100), total: z.number().int().safe().nonnegative(),
+})
+export const sessionSchema = z.object({
+  accessToken: z.string().min(1), tokenType: z.literal('Bearer'), expiresIn: z.number().int().positive(),
+  user: z.object({ id: z.uuid(), email: z.email(), ...timestamps }),
+})
+const updateTaskSchema = z.object({ title: titleSchema.optional(), status: z.enum(['todo', 'done']).optional() })
+  .refine(value => value.title !== undefined || value.status !== undefined, '更新内容を入力してください。')
+export type Task = z.infer<typeof taskSchema>
+export type TaskPage = z.infer<typeof taskPageSchema>
+export type Session = z.infer<typeof sessionSchema>
 export class ApiError extends Error {
   readonly status: number
   constructor(status: number) {
@@ -19,7 +33,7 @@ export class ApiError extends Error {
 
 export function createApi(token?: string, onUnauthorized?: () => void) {
   const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '')
-  async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  async function request<T>(schema: z.ZodType<T>, expectedStatus: number, path: string, method = 'GET', body?: unknown): Promise<T> {
     let response: Response
     try {
       response = await fetch(`${baseUrl}${path}`, {
@@ -32,16 +46,19 @@ export function createApi(token?: string, onUnauthorized?: () => void) {
       if (response.status === 401 && token) onUnauthorized?.()
       throw new ApiError(response.status)
     }
-    return response.status === 204 ? undefined as T : response.json() as Promise<T>
+    try {
+      if (response.status !== expectedStatus) throw new Error('Unexpected status')
+      return schema.parse(response.status === 204 ? undefined : await response.json())
+    } catch { throw new Error('APIからの応答形式が正しくありません。時間をおいて再試行してください。') }
   }
   return {
-    register: (input: Credentials) => request<Session>('/auth/register', 'POST', credentialsSchema.parse(input)),
-    login: (input: Credentials) => request<Session>('/auth/login', 'POST', credentialsSchema.parse(input)),
-    getTasks: (page: number) => request<TaskPage>(`/tasks?page=${page}&limit=20`),
-    getTask: (id: string) => request<Task>(`/tasks/${encodeURIComponent(id)}`),
-    createTask: (title: string) => request<Task>('/tasks', 'POST', { title: titleSchema.parse(title) }),
-    updateTask: (id: string, input: { title?: string; status?: Task['status'] }) => request<Task>(`/tasks/${encodeURIComponent(id)}`, 'PATCH', z.object({ title: titleSchema.optional(), status: z.enum(['todo', 'done']).optional() }).refine(value => Object.keys(value).length > 0).parse(input)),
-    deleteTask: (id: string) => request<void>(`/tasks/${encodeURIComponent(id)}`, 'DELETE'),
+    register: (input: Credentials) => request(sessionSchema, 201, '/auth/register', 'POST', credentialsSchema.parse(input)),
+    login: (input: Credentials) => request(sessionSchema, 200, '/auth/login', 'POST', credentialsSchema.parse(input)),
+    getTasks: (page: number) => request(taskPageSchema, 200, `/tasks?page=${page}&limit=20`),
+    getTask: (id: string) => request(taskSchema, 200, `/tasks/${encodeURIComponent(id)}`),
+    createTask: (title: string) => request(taskSchema, 201, '/tasks', 'POST', { title: titleSchema.parse(title) }),
+    updateTask: (id: string, input: { title?: string; status?: Task['status'] }) => request(taskSchema, 200, `/tasks/${encodeURIComponent(id)}`, 'PATCH', updateTaskSchema.parse(input)),
+    deleteTask: (id: string) => request(z.void(), 204, `/tasks/${encodeURIComponent(id)}`, 'DELETE'),
   }
 }
 export type Api = ReturnType<typeof createApi>

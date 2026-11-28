@@ -13,10 +13,11 @@
 
 #以下のルールを追加します。
 
-・Pageは画面構成を担当する
-・Componentは表示を担当する
-・API通信をComponentへ直接書かない
-・Server StateはTanStack Queryへ集約する
+- Pageは画面構成を担当する
+- Componentは表示を担当する
+- API通信をComponentへ直接書かない
+- Server StateはTanStack Queryへ集約する
+- E2Eテストを強化する
 
 #認証状態を実装する
 - ログインすると、バックエンドからJWTが返ります。
@@ -25,4 +26,12 @@
 - 本番システムでは、XSSによるToken窃取リスクなどを踏まえ、HttpOnly・Secure・SameSite属性を持つCookieなど、バックエンドを含めた認証方式を別途設計する必要があります。
 - APIクライアントは認証後、 Authorization: Bearer <token> を付与します。
 - 未認証状態で/tasksへアクセスした場合は/loginへ遷移させます。
+
+#フロントエンドとバックエンドの契約を確認
+・Request型
+・Response型
+・HTTP Status
+・Validation条件
+・認証方式
+・エラー形式
 

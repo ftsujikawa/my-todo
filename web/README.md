@@ -27,3 +27,15 @@ npm run build
 ```
 
 `dist` がビルド成果物です。開発時のAPI転送はVite開発サーバー用です。静的ファイルの配信時は `/api` の転送とSPAのフォールバックを配信サーバー側で設定してください。
+
+## 画面から実APIまでのフロー検証
+
+```sh
+npm run test:flows
+```
+
+`tests/app-api.test.tsx` は、Reactの画面操作からAPIクライアント、実際のFastifyルーティング、Zod検証、JWT認証、UseCase、Repositoryまでを通す結合テストです。fetchの転送先をFastifyの `inject` に置き換え、レスポンスは実APIが生成します。Repositoryにはテストごとに初期化するメモリ実装を使用し、外部通信やDB接続は行いません。パスワードは実際のbcryptで検証します。
+
+登録からTaskの作成・編集・完了切り替え・削除、ログイン失敗後の再試行、重複登録、ユーザー間の表示分離と直接アクセス拒否、認証解除、21件のページ送りと削除後の戻り、再マウント後の再ログインを検証します。
+
+このテストはjsdomで実行します。実ブラウザ、HTTPソケット、Viteのプロキシ、Prisma/PostgreSQLを含むE2E検証は対象外です。DBとの連携はルート側の `npm run test:integration` で別途検証します。

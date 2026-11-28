@@ -10,7 +10,7 @@ afterEach(() => {
   cleanup()
   clients.splice(0).forEach(client => client.clear())
 })
-const session: Session = { accessToken: 'test-session', user: { id: 'user-a', email: 'a@example.com' } }
+const session: Session = { accessToken: 'test-session', tokenType: 'Bearer', expiresIn: 3600, user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', email: 'a@example.com', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } }
 function setup(notice = '') {
   const api = { ...createApi(), login: vi.fn().mockResolvedValue(session), register: vi.fn().mockResolvedValue(session) }
   const onLogin = vi.fn()

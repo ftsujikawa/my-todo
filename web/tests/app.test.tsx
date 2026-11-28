@@ -9,7 +9,7 @@ beforeAll(() => {
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
-const task = { id: 'task-a', title: '仕様を確認', status: 'todo', createdAt: '', updatedAt: '' }
+const task = { id: '11111111-1111-4111-8111-111111111111', title: '仕様を確認', status: 'todo', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }
 function setup() {
   let owner = 'a'
   let tasks = [task]
@@ -17,10 +17,10 @@ function setup() {
     const path = String(input)
     if (path.endsWith('/auth/login')) {
       owner = JSON.parse(String(init?.body)).email.startsWith('b') ? 'b' : 'a'
-      return new Response(JSON.stringify({ accessToken: `session-${owner}`, user: { id: owner, email: `${owner}@example.com` } }))
+      return new Response(JSON.stringify({ accessToken: `session-${owner}`, tokenType: 'Bearer', expiresIn: 3600, user: { id: owner === 'a' ? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', email: `${owner}@example.com`, createdAt: task.createdAt, updatedAt: task.updatedAt } }))
     }
     expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer session-${owner}`)
-    if (init?.method === 'POST') { tasks = [{ ...task, title: JSON.parse(String(init.body)).title }]; return Response.json(tasks[0]) }
+    if (init?.method === 'POST') { tasks = [{ ...task, title: JSON.parse(String(init.body)).title }]; return Response.json(tasks[0], { status: 201 }) }
     if (init?.method === 'PATCH') { tasks = tasks.map(t => ({ ...t, ...JSON.parse(String(init.body)) })); return Response.json(tasks[0]) }
     if (init?.method === 'DELETE') { tasks = []; return new Response(null, { status: 204 }) }
     return Response.json({ items: owner === 'a' ? tasks : [], page: 1, limit: 20, total: owner === 'a' ? tasks.length : 0 })

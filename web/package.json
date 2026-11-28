@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:flows": "vitest run tests/app-api.test.tsx"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.9",
